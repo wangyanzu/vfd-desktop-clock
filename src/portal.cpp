@@ -11,6 +11,9 @@ extern "C" {
 #include "w4home_client.h"
 #include "w4home/idf_portal.h"
 #include <esp_random.h>
+#include <esp_ota_ops.h>
+#include <esp_image_format.h>
+#include "clock/ota_upload.h"
 #include <mbedtls/base64.h>
 #endif
 #include <algorithm>
@@ -18,6 +21,10 @@ extern "C" {
 namespace clockapp {
 #if !defined(ARDUINO_ARCH_ESP8266)
 static ConfigPortal *localPortal;
+static const esp_partition_t* firmwareSlot() {
+  const auto* next = esp_ota_get_next_update_partition(nullptr);
+  return next != esp_ota_get_running_partition() ? next : nullptr;
+}
 #endif
 namespace {
 void fillRandom(void* output, size_t size) {
@@ -206,7 +213,11 @@ bool ConfigPortal::cycleBrightness() {
 }
 
 bool ConfigPortal::start() {
-  const char* paths[] = {"/", "/style.css", "/app.js", "/api/state", "/api/settings", "/api/messages/ack", "/api/mqtt", "/api/rotation", "/api/weather"};
+  const char* paths[] = {"/", "/style.css", "/app.js", "/api/state", "/api/settings", "/api/messages/ack", "/api/mqtt", "/api/rotation", "/api/weather"
+#if !defined(ARDUINO_ARCH_ESP8266)
+    , "/api/firmware"
+#endif
+  };
 #if defined(ARDUINO_ARCH_ESP8266)
   server_.collectHeaders("Content-Type", "X-CSRF-Token"); // Authorization is always collected.
   for (size_t i = 0; i < sizeof(paths)/sizeof(paths[0]); ++i) {
@@ -228,7 +239,7 @@ bool ConfigPortal::start() {
   config.send_wait_timeout = 2;
   config.max_uri_handlers = 18;
   if (httpd_start(&server_, &config) != ESP_OK) return false;
-  for (size_t i = 0; i < 9; ++i) {
+  for (size_t i = 0; i < sizeof(paths)/sizeof(paths[0]); ++i) {
     httpd_uri_t route{};
     route.uri = paths[i];
     route.method = i >= 4 ? HTTP_POST : HTTP_GET;
@@ -312,6 +323,8 @@ std::string ConfigPortal::stateJson() {
 #if defined(ARDUINO_ARCH_ESP8266)
   result += ",\"w4home\":null";
 #else
+  const auto* slot = firmwareSlot();
+  result += ",\"otaMaxBytes\":" + std::to_string(slot ? slot->size : 0);
   char center[160];
   w4home_diagnostics(center, sizeof(center));
   result += ",\"w4home\":" + std::string(center);
@@ -359,7 +372,12 @@ PortalResult ConfigPortal::handle(PortalRequest* request) {
 #if !defined(ARDUINO_ARCH_ESP8266)
   if(std::strcmp(request->uri,"/")==0&&w4local_on_ap(request))return w4local_page(request);
 #endif
-  if (!authorized(request)) return requestHandled;
+  if (!authorized(request)) {
+#if !defined(ARDUINO_ARCH_ESP8266)
+    if (std::strcmp(request->uri, "/api/firmware") == 0) return ESP_FAIL;
+#endif
+    return requestHandled;
+  }
   // No query parameters are accepted: they must never become settings input.
   if (std::strchr(request->uri, '?')) return error(request, "400 Bad Request", "该接口不接受查询参数。");
   if (std::strcmp(request->uri, "/") == 0) return send(request, "text/html; charset=utf-8", web::index);
@@ -373,8 +391,71 @@ PortalResult ConfigPortal::handle(PortalRequest* request) {
   if (std::strcmp(request->uri, "/api/mqtt") == 0) return updateMqtt(request);
   if (std::strcmp(request->uri, "/api/rotation") == 0) return updateRotation(request);
   if (std::strcmp(request->uri, "/api/weather") == 0) return updateWeather(request);
+#if !defined(ARDUINO_ARCH_ESP8266)
+  if (std::strcmp(request->uri, "/api/firmware") == 0) return updateFirmware(request);
+#endif
   return update(request);
 }
+#if !defined(ARDUINO_ARCH_ESP8266)
+namespace {
+struct FirmwareUpload {
+  httpd_req_t* request;
+  const esp_partition_t* slot;
+  uint32_t startedAt;
+  esp_ota_handle_t handle{};
+
+  int receive(uint8_t* data, size_t size) {
+    if (elapsed(millis(), startedAt, 120000)) return -1;
+    return httpd_req_recv(request, reinterpret_cast<char*>(data), size);
+  }
+  bool begin() { return esp_ota_begin(slot, OTA_WITH_SEQUENTIAL_WRITES, &handle) == ESP_OK; }
+  bool write(const uint8_t* data, size_t size) { return esp_ota_write(handle, data, size) == ESP_OK; }
+  void abort() { esp_ota_abort(handle); }
+  bool finish(size_t length) {
+    if (esp_ota_end(handle) != ESP_OK) return false;
+    const esp_partition_pos_t position{slot->address, slot->size};
+    esp_image_metadata_t image{};
+    return esp_image_get_metadata(&position, &image) == ESP_OK && image.image_len == length;
+  }
+  bool activate() { return esp_ota_set_boot_partition(slot) == ESP_OK; }
+};
+}
+PortalResult ConfigPortal::updateFirmware(PortalRequest* request) {
+  // Close rejected uploads without draining an unread binary request body.
+  const auto reject = [&](const char* status, const char* message) {
+    error(request, status, message);
+    return ESP_FAIL;
+  };
+  if (!csrfValid(request)) return reject("403 Forbidden", "页面会话已失效，请刷新后重试。");
+  char type[48]{};
+  if (!requestHeader(request, "Content-Type", type, sizeof(type)) ||
+      std::strcmp(type, "application/octet-stream") != 0)
+    return reject("415 Unsupported Media Type", "请上传应用固件 .bin 文件。");
+  const auto* slot = firmwareSlot();
+  if (!slot) return reject("503 Service Unavailable", "缺少备用应用分区，请先通过串口安装双槽固件。");
+  if (!writer_.take()) return reject("409 Conflict", "设备正忙，请稍后重试。");
+  if (storage_.isKey("localTrial")) {
+    writer_.give();
+    return reject("409 Conflict", "请先完成或取消正在进行的配网。");
+  }
+  FirmwareUpload upload{request, slot, millis()};
+  const auto result = installFirmware(upload, request->content_len, slot->size);
+  if (result == OtaResult::ok) {
+    send(request, "application/json", "{\"ok\":true}");
+    delay(300);
+    esp_restart();
+  }
+  writer_.give();
+  switch (result) {
+    case OtaResult::size: return reject("413 Content Too Large", "固件为空或超过备用分区容量。");
+    case OtaResult::receive: return reject("408 Request Timeout", "固件传输中断，请重新上传。");
+    case OtaResult::wrongModel: return reject("400 Bad Request", "固件型号与 ESP32-C3 桌面时钟不符。");
+    case OtaResult::invalidImage: return reject("400 Bad Request", "应用镜像校验失败，请检查文件。");
+    default: return reject("500 Internal Server Error", "固件写入或启动分区设置失败。");
+  }
+}
+#endif
+
 bool ConfigPortal::receiveForm(PortalRequest* request, std::string& body, size_t maximum) {
   if (!csrfValid(request)) { error(request, "403 Forbidden", "页面会话已失效，请刷新后重试。"); return false; }
 

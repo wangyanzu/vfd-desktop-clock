@@ -2,12 +2,12 @@
 #define W4HOME_MODEL "vfd-desktop-clock-esp32c3"
 #include "w4home_client.h"
 #include "clock/config.h"
+#include "clock/ota_upload.h"
 #include "esp_flash.h"
 #include "w4home/idf_status_client.h"
 #ifndef W4HOME_FIRMWARE
 #define W4HOME_FIRMWARE "dev"
 #endif
-static const char model_binding[]="W4HOME-MODEL:v1:vfd-desktop-clock/vfd-desktop-clock-esp32c3:END";
 static bool enrollment(char *body, size_t capacity, const char *id, const char *claim) {
     using namespace clockapp;
     uint32_t flash_bytes = 0;
@@ -61,7 +61,7 @@ static bool enrollment(char *body, size_t capacity, const char *id, const char *
 }
 
 static cJSON *build(const w4identity_record_t *r){char body[4096];return enrollment(body,sizeof(body),r->id,r->claim)?cJSON_Parse(body):NULL;}
-void w4home_start(void){asm volatile("" : : "r"(model_binding) : "memory");w4status_start(W4HOME_MODEL,W4HOME_FIRMWARE,build,w4home_status);}
+void w4home_start(void){asm volatile("" : : "r"(clockapp::firmwareModelTag) : "memory");w4status_start(W4HOME_MODEL,W4HOME_FIRMWARE,build,w4home_status);}
 void w4home_pause(bool paused){w4status_pause(paused);}
 bool w4home_idle(void){return w4status_idle();}
 bool w4home_service_request(const char *server,bool cancel){return w4status_service(server,cancel);}

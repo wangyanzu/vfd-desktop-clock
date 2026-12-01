@@ -35,6 +35,7 @@ function page({state=initial, reject=false, offline=false}={}) {
   try {
     await until(()=>!p.get('fields').disabled);
     assert.equal(p.get('ssid').value,'Desk WiFi');
+    assert.equal(p.get('ota-form').hidden,true);
     assert.equal(p.get('clock').textContent,'14:32:08');
     assert.equal(p.get('password').value,'');
     assert.equal(p.get('password-mode').value,'keep');
@@ -64,6 +65,23 @@ function page({state=initial, reject=false, offline=false}={}) {
     p.get('settings').dispatchEvent(new p.window.Event('submit',{cancelable:true}));
     assert.equal(p.get('result').className,'error'); assert.equal(p.sent.length,2);
   } finally {p.dom.window.close();}
+  const ota = page({state:{...initial,otaMaxBytes:1024}});
+  try {
+    await until(()=>!ota.get('ota-form').hidden);
+    const select = size => Object.defineProperty(ota.get('ota-file'), 'files', {
+      configurable:true, value:[new ota.window.File([new Uint8Array(size)], 'firmware.bin')]});
+    const submit = () => ota.get('ota-form').dispatchEvent(new ota.window.Event('submit',{cancelable:true}));
+    select(1025); submit();
+    assert.equal(ota.sent.length, 0);
+    select(512); submit(); submit();
+    await until(()=>ota.get('ota-result').textContent.includes('等待设备重启'));
+    assert.equal(ota.sent.length, 1);
+    assert.equal(ota.sent[0].url, '/api/firmware');
+    assert.equal(ota.sent[0].options.headers['X-CSRF-Token'], initial.csrf);
+    assert.equal(ota.sent[0].options.headers['Content-Type'], 'application/octet-stream');
+    assert.equal(ota.sent[0].options.body, ota.get('ota-file').files[0]);
+    assert.equal(ota.get('ota-fields').disabled, true);
+  } finally {ota.dom.window.close();}
   const legacy = page({state:{...initial,brightness:4}});
   try {
     await until(()=>!legacy.get('fields').disabled);

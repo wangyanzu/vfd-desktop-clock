@@ -51,6 +51,8 @@ class ConfigPortal {
 #if defined(ARDUINO_ARCH_ESP8266)
   void poll() { server_.handleClient(); }
 #else
+  bool lockForSleep() { return writer_.take(); }
+  void unlockAfterSleep() { writer_.give(); }
   bool localStage(const char*,const char*,const char*);
   bool localCancel();
   bool localClear();
@@ -69,6 +71,7 @@ class ConfigPortal {
   enum class SaveResult { ok, unavailable };
   SaveResult saveLocked(const Settings& next);
 #if !defined(ARDUINO_ARCH_ESP8266)
+  PortalResult updateFirmware(PortalRequest* request);
   static PortalResult dispatch(PortalRequest* request);
 #endif
   PortalResult handle(PortalRequest* request);

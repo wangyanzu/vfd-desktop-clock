@@ -271,6 +271,8 @@ void enterManualSleep() {
   finishSleep(true);
   Serial.printf("POWER: sleep failed (%d); restored awake mode\n", int(result));
 #else
+  // A firmware upload owns this lock until it aborts or reboots the device.
+  if (portalReady && !portal.lockForSleep()) return;
   const auto pin = static_cast<gpio_num_t>(config::button);
   esp_err_t result = gpio_wakeup_enable(pin, GPIO_INTR_LOW_LEVEL);
   if (result == ESP_OK) result = esp_sleep_enable_gpio_wakeup();
@@ -287,6 +289,7 @@ void enterManualSleep() {
   gpio_wakeup_disable(pin);
   esp_sleep_disable_wakeup_source(ESP_SLEEP_WAKEUP_GPIO);
   finishSleep(radioStopAttempted);
+  if (portalReady) portal.unlockAfterSleep();
   if (result == ESP_OK) Serial.println("POWER: button wake, restoring display and network");
   else Serial.printf("POWER: sleep failed (%s); restored awake mode\n", esp_err_to_name(result));
 #endif

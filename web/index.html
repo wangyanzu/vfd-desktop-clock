@@ -80,6 +80,15 @@
     </section>
     <div class="save-bar"><p id="weather-result" role="status" aria-live="polite">天气配置独立保存，不改变 Wi-Fi、MQTT 或轮播选择。</p><button class="primary" type="submit" id="weather-save">保存天气设置 <span aria-hidden="true">↗</span></button></div>
   </fieldset></form>
+  <form id="ota-form" hidden>
+    <fieldset id="ota-fields">
+      <section class="setting-section" aria-labelledby="ota-title">
+        <div class="section-heading"><div><h2 id="ota-title">固件更新</h2><p>选择此 ESP32-C3 桌面时钟的 firmware.bin。校验通过后设备会自动重启，已保存的设置会保留。</p></div></div>
+        <div class="field"><label for="ota-file">应用固件</label><input type="file" id="ota-file" accept=".bin" required></div>
+      </section>
+      <div class="save-bar"><p id="ota-result" role="status" aria-live="polite"></p><button class="primary" type="submit">上传并重启</button></div>
+    </fieldset>
+  </form>
   <footer><span>VFD / DESKTOP CLOCK</span><span>本地管理 · 无需外网资源</span></footer>
 </main>
 </body></html>

@@ -6,12 +6,13 @@
   const result = byId('result');
   let csrf = '', loaded = false, saving = false, messageId = 0, ackBusy = false, mqttLoaded = false, mqttSaving = false, mqttWritable = false;
   let rotationLoaded = false, rotationSaving = false, rotationWritable = false;
+  let otaMaxBytes = 0, uploading = false, rebootSession = '';
   const contentPages = ['indoor','temperature','humidity','outdoor','comparison'];
   let weatherLoaded = false, weatherSaving = false, weatherWritable = false;
   const notice = (text, state = '') => { result.textContent = text; result.className = state; };
-  async function request(path, options = {}) {
+  async function request(path, options = {}, timeoutMs = 8000) {
     const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), 8000);
+    const timeout = setTimeout(() => controller.abort(), timeoutMs);
     try {
       const response = await fetch(path, {credentials: 'same-origin', cache: 'no-store', ...options, signal: controller.signal});
       if (response.status === 401) throw new Error('登录已失效，请刷新页面并重新登录。');
@@ -46,6 +47,14 @@
   }
   function showState(state) {
     csrf = state.csrf;
+    otaMaxBytes = Number(state.otaMaxBytes) || 0;
+    byId('ota-form').hidden = !otaMaxBytes;
+    if (rebootSession && csrf && csrf !== rebootSession) {
+      rebootSession = '';
+      byId('ota-result').textContent = '设备已重启，管理页已重新连接。';
+      byId('ota-fields').disabled = false;
+      byId('ota-form').reset();
+    }
     showWeather(state);
     rotationWritable = Boolean(state.storageReady);
     if (!rotationLoaded && state.rotation) {
@@ -98,7 +107,7 @@
     if (!state.storageReady) notice('设备存储不可用，当前无法保存设置。', 'error');
   }
   async function poll() {
-    try { showState(await request('/api/state')); }
+    try { if (!uploading) showState(await request('/api/state')); }
     catch (error) {
       byId('connection').textContent = '暂时无法连接设备；切换网络后请打开设备的新地址。';
       byId('network-label').textContent = 'UNREACHABLE';
@@ -108,6 +117,31 @@
       if (!loaded) notice(error.message, 'error');
     } finally { setTimeout(poll, 3000); }
   }
+  byId('ota-form').addEventListener('submit', async event => {
+    event.preventDefault();
+    const file = byId('ota-file').files[0];
+    if (uploading || rebootSession || !otaMaxBytes || !csrf || !file) return;
+    const result = byId('ota-result');
+    if (!file.size || file.size > otaMaxBytes) {
+      result.textContent = `请选择非空固件，最大 ${otaMaxBytes} 字节。`;
+      return;
+    }
+    uploading = true;
+    byId('ota-fields').disabled = true;
+    result.textContent = '正在上传并校验固件，请保持设备供电。';
+    try {
+      await request('/api/firmware', {method:'POST', headers:{
+        'Content-Type':'application/octet-stream', 'X-CSRF-Token':csrf}, body:file}, 135000);
+      rebootSession = csrf;
+      result.textContent = '固件校验通过，等待设备重启并重新连接…';
+    } catch (error) {
+      result.textContent = error.name === 'AbortError' || error instanceof TypeError
+        ? '未收到更新结果，请在设备重新上线后核对，再决定是否重试。' : error.message;
+    } finally {
+      uploading = false;
+      byId('ota-fields').disabled = Boolean(rebootSession);
+    }
+  });
   byId('ack-message').addEventListener('click', async () => {
     if (ackBusy || !messageId) return;
     const id = messageId;
