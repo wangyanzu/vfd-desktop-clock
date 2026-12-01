@@ -85,6 +85,24 @@ int main() {
   assert(!confirming.sleeping()); // wake press never confirms the message
   click(confirming,5100,true); assert(confirming.confirmationPress() && !confirming.sleeping());
 
+  ManualControl replacement;
+  replacement.update(true, 0, true, 16);
+  replacement.update(true, 30, true, 17);
+  replacement.update(false, 50, true, 17);
+  assert(replacement.update(false, 80, true, 17) == Button::Event::shortPress);
+  assert(replacement.confirmationPress() && replacement.confirmationId() == 16);
+  // A contact spike during a message must not consume a later power press.
+  replacement.update(true, 100, true, 17);
+  replacement.update(false, 110);
+  click(replacement, 200);
+  assert(replacement.sleeping());
+
+  Button delayed;
+  delayed.update(true, 0);
+  delayed.update(true, 30);
+  delayed.update(false, 100);
+  assert(delayed.update(false, 6000) == Button::Event::shortPress);
+
   // MCU sleep eligibility follows the physical display OFF drain, not just a click.
   Port port; DisplayService<Port> screen(port, Motion::off, 0);
   CellFrame frame; frame.setAscii(0, "12:34:56"); screen.page(frame, 1, 0);

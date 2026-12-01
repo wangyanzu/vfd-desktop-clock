@@ -22,6 +22,9 @@ void encodingTests() {
   }
   assert(encodeMessage("hi😀", text) && text.length == 3 && text.substitutions == 1);
   assert(text.cells[2] == Cell::ascii('?'));
+  assert(encodeMessage("é€", text) && text.length == 2 && text.substitutions == 1);
+  assert(text.cells[0].second() && text.cells[1] == Cell::ascii('?'));
+  assert(encodeMessage("€", text) && text.cells[0] == Cell::ascii('?'));
   const auto unchanged = text;
   assert(!encodeMessage(std::string_view("ok\0bad",6), text));
   assert(!encodeMessage("\x1b@", text));

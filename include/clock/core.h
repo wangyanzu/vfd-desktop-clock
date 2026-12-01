@@ -71,16 +71,17 @@ class Button {
     if (pressed != raw_) { raw_ = pressed; changedAt_ = now; }
     if (stable_ != raw_ && elapsed(now, changedAt_, 30)) {
       stable_ = raw_;
-      if (stable_) { pressedAt_ = now; longSent_ = false; }
-      else if (!longSent_) {
-        // A delayed polling cycle must not turn a long hold into a short click.
-        return elapsed(now, pressedAt_, 5000) ? Event::longPress : Event::shortPress;
+      if (stable_) pressedAt_ = changedAt_;
+      else {
+        // Compare the observed edges, excluding any delay in confirming release.
+        return elapsed(changedAt_, pressedAt_, 5000) ? Event::longPress : Event::shortPress;
       }
     }
     return Event::none;
   }
+  bool pressed() const { return stable_; }
  private:
-  bool raw_ = false, stable_ = false, longSent_ = false;
+  bool raw_ = false, stable_ = false;
   uint32_t changedAt_ = 0, pressedAt_ = 0;
 };
 }

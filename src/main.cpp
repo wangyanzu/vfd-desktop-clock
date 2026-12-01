@@ -398,10 +398,10 @@ static void __attribute__((noinline)) tickClock() {
   applied = current;
   if (displayReady && config::hasButton) {
     const auto event = manual.update(digitalRead(config::button) == LOW, now,
-        messageEligible() && (messages.count() || messages.confirming(now)));
+        messageEligible() && (messages.count() || messages.confirming(now)), messages.visibleId());
     if (event == Button::Event::shortPress) {
       if (manual.confirmationPress()) {
-        requestAck(messages.frontId(), now);
+        requestAck(manual.confirmationId(), now);
         Serial.println("MESSAGE: button confirmation requested");
       } else shortPress(now);
     }

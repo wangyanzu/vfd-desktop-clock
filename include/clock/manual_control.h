@@ -20,7 +20,7 @@ class SleepPreparation {
 // The wake press belongs only to waking: ignore it until a debounced release.
 class ManualControl {
  public:
-  Button::Event update(bool pressed, uint32_t now, bool confirmationAvailable = false) {
+  Button::Event update(bool pressed, uint32_t now, bool confirmationAvailable = false, uint32_t messageId = 0) {
     if (ignoreWakePress_) {
       if (pressed) releaseTiming_ = false;
       else if (!releaseTiming_) { releaseTiming_ = true; releasedAt_ = now; }
@@ -30,13 +30,16 @@ class ManualControl {
       }
       return Button::Event::none;
     }
-    if (pressed && confirmationAvailable && !sleeping_) confirmPress_ = true;
+    if (pressed && confirmationAvailable && !sleeping_ && !confirmPress_) {
+      confirmPress_ = true;
+      confirmationId_ = messageId;
+    }
     const auto event = button_.update(pressed, now);
     if (event == Button::Event::shortPress) {
       lastShortConfirms_ = confirmPress_; confirmPress_ = false;
       if (!lastShortConfirms_) sleeping_ = !sleeping_;
     }
-    if (event == Button::Event::longPress) confirmPress_ = false;
+    if (!pressed && !button_.pressed()) confirmPress_ = false;
     return event;
   }
   void sleep() { sleeping_ = true; }
@@ -45,10 +48,12 @@ class ManualControl {
   }
   bool sleeping() const { return sleeping_; }
   bool confirmationPress() const { return lastShortConfirms_; }
+  uint32_t confirmationId() const { return confirmationId_; }
  private:
   Button button_;
   bool confirmPress_ = false, lastShortConfirms_ = false;
   bool sleeping_ = false, ignoreWakePress_ = false, releaseTiming_ = false;
   uint32_t releasedAt_ = 0;
+  uint32_t confirmationId_ = 0;
 };
 }

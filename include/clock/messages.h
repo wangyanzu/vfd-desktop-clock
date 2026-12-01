@@ -43,10 +43,12 @@ inline bool encodeMessage(std::string_view utf8, DisplayText& destination) {
         if (encoding::gb2312At(middle).unicode < point) left = middle + 1;
         else right = middle;
       }
+      cell = Cell::ascii('?');
       if (left < sizeof(encoding::gb2312) / sizeof(encoding::gb2312[0])) {
         const auto match = encoding::gb2312At(left);
         if (match.unicode == point) Cell::gb2312(match.gb >> 8, match.gb & 0xff, cell);
-      } else { cell = Cell::ascii('?'); ++next.substitutions; }
+      }
+      if (!cell.second()) ++next.substitutions;
     }
     next.cells[next.length++] = cell;
   }

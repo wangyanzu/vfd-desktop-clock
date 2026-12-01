@@ -60,8 +60,11 @@ void NetworkManager::tick(const Settings& desired, uint32_t now) {
     WiFi.begin(active_.ssid, active_.password);
   }
   if (actions.openSetup) {
-    if (!WiFi.mode(WIFI_AP_STA) || !WiFi.softAP(apName_, accessKey_)) {
-      policy_.setupFailed(); Serial.println("Could not open setup hotspot.");
+    const bool opened = WiFi.mode(WIFI_AP_STA) && WiFi.softAP(apName_, accessKey_);
+    policy_.setupResult(opened, now);
+    if (!opened) {
+      WiFi.mode(WIFI_STA);
+      Serial.println("Could not open setup hotspot.");
     } else Serial.printf("Setup hotspot: %s, address: http://%s\n", apName_, WiFi.softAPIP().toString().c_str());
   }
   if (actions.closeSetup) {
