@@ -1,0 +1,6 @@
+{
+  "metadata": "../w4home-server/internal/platform/hardwaremeta/models/vfd-desktop-clock-esp32c3.json",
+  "version": "1.0.0+build.1",
+  "buildNumber": 1,
+  "channel": "prerelease"
+}

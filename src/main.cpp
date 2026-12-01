@@ -32,6 +32,8 @@ extern "C" {
 #include "clock/source_labels.h"
 #include "clock/burn_in_shift.h"
 
+#include <atomic>
+
 namespace {
 using namespace clockapp;
 class AhtBus {
@@ -154,7 +156,8 @@ BurnInShift burnInShift;
 bool showingStartupIp = false;
 bool messageOnScreen = false, wasSetupPage = false;
 uint32_t pendingMessageAck = 0, ackRequestedAt = 0;
-bool portalReady = false, sensorEnabled = false, displayReady = false;
+bool portalReady = false, sensorEnabled = false;
+std::atomic<bool> displayReady{false};
 uint32_t bootAt = 0, lastFrameAt = 0;
 bool firstFrame = true, hadSample = false;
 const char* resetReason() {
@@ -557,6 +560,12 @@ void loop() {
 
 
 #if !defined(ARDUINO_ARCH_ESP8266)
+bool clockOtaAcquire() { return portalReady && portal.lockForOta(); }
+void clockOtaRelease() { portal.unlockAfterSleep(); }
+int clockOtaHealth() {
+  if (millis()-bootAt<10000) return -1;
+  return portalReady && displayReady && WiFi.status()==WL_CONNECTED;
+}
 extern "C" void w4home_status(char *output, size_t capacity) {
   std::snprintf(output, capacity, "{\"uptime\":%lu,\"rssi\":%d,\"sensorValid\":%s}",
     static_cast<unsigned long>(millis()/1000), WiFi.RSSI(), portal.sensorValid()?"true":"false");

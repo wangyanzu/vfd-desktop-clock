@@ -51,6 +51,12 @@ class ConfigPortal {
 #if defined(ARDUINO_ARCH_ESP8266)
   void poll() { server_.handleClient(); }
 #else
+  bool lockForOta() {
+    if (!writer_.take()) return false;
+    if (!storage_.isKey("localTrial")) return true;
+    writer_.give();
+    return false;
+  }
   bool lockForSleep() { return writer_.take(); }
   void unlockAfterSleep() { writer_.give(); }
   bool localStage(const char*,const char*,const char*);

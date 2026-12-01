@@ -214,17 +214,17 @@ ESP32-C3 历史验证：`esp32c3` 固件编译、完整烧录和校验通过；�
 
 连接已保存的家庭 Wi-Fi 并完成网络校时后，固件向 `https://w4.h.p5.pw:88/api/enroll` 自动登记，无需开启接入窗口或配对码。设备 ID 为完整 STA MAC 的 12 位小写十六进制（不带 `w4vfd-` 前缀）；类型 `vfd-desktop-clock`，型号 `vfd-desktop-clock-esp32c3`，硬件版本 `unspecified`，协议版本 `1`，传输方式 `http`。
 
-首次登记携带 `hardwareReport`：ESP32-C3、M202MD28AA、已启用的 AHT10 与按钮、实际 Flash 容量、`min-spiffs` 分区布局及编译配置中的 GPIO。禁用的传感器/按钮不提交组件或引脚；未连接的人体与光照传感器不提交。hostname 为 `w4vfd-<完整MAC>`。固件版本默认 `dev`，可通过 `W4HOME_FIRMWARE` 覆盖；build 为 0，资源版本为 1。当前服务端型号不声明远程能力，因此 capabilities 为空，网页 OTA 由本地管理页提供。
+首次登记携带 `hardwareReport`：ESP32-C3、M202MD28AA、已启用的 AHT10 与按钮、实际 Flash 容量、`min-spiffs` 分区布局及编译配置中的 GPIO。禁用的传感器/按钮不提交组件或引脚；未连接的人体与光照传感器不提交。hostname 为 `w4vfd-<完整MAC>`。ESP32-C3 固件版本和构建号取自 w4home-release.json，资源版本为 1。支持本地网页和统一平台 OTA。
 
 登记成功后通过 `POST /api/device/<完整MAC>/sync` 携带 Bearer 设备令牌上报 `{firmware,status}`。状态仅包含运行秒数 `uptime`、信号 `rssi` 和有效温湿度缓存标记 `sensorValid`；缓存有效不代表刚取得新读数。HTTP 204 后每 300 秒同步；失败从 30 秒开始指数退避，最多 30 分钟。设备离线不影响本地时钟功能，后台最近上报时间不代表实时在线。
 
 独立 NVS 命名空间 `w4home` 保存身份。持久 claim 注册失败或断电后仍复用；版本 1 的单个 `binding` blob 原子保存 MAC、服务根地址和令牌，提交并读回校验后才开始同步。旧 `token` / `token_v2` 原样保留，首次更新通过原 claim 恢复统一注册结果。旧模块记录不会自动迁移或删除。401/403 停止自动请求并提示人工恢复；凭据损坏或服务/MAC 不匹配同样停止请求，不向其他服务发送旧令牌，不清除身份或覆盖已有归属。
 
-使用 SDK 根证书包验证 HTTPS，TLS 失败不降级；轻睡眠前暂停网络任务并等待空闲，超时恢复路径解除暂停。不会上传 Wi-Fi 密码或管理令牌。本轮仅实现登记与只读状态上报，不领取远程任务或执行云端 OTA。
+使用 SDK 根证书包验证 HTTPS，TLS 失败不降级；轻睡眠前暂停网络任务并等待空闲，超时恢复路径解除暂停。不会上传 Wi-Fi 密码或管理令牌。设备在正常同步时领取平台 OTA 并报告启动确认。
 
 本地 `/api/state` 的 `w4home` 提供接入阶段、最后 HTTP 码及最近成功时的启动秒数（0 表示未知）；页面区分等待校时、接入中、完成、临时失败及恢复故障。应用镜像包含唯一型号标记 `W4HOME-MODEL:v1:vfd-desktop-clock/vfd-desktop-clock-esp32c3:END`，由启动诊断引用。
 
-尚未实现网页服务地址编辑、候选服务迁移事务和固件发布登记工具。当前地址仅支持编译配置，已有绑定与新地址不符时拒绝自动切换。云端 OTA、远程设置和任务能力保持关闭。凭据隔离测试位于 `test/w4home_identity_test.cpp`，随 `sh scripts/test.sh` 运行；软件验证不代表实机接入验收。
+尚未实现网页服务地址编辑、候选服务迁移事务。当前地址仅支持编译配置，已有绑定与新地址不符时拒绝自动切换。ESP32-C3 离线构建使用 W4HOME_REGISTER=0；仅 OTA 维护任务已接入。凭据隔离测试位于 `test/w4home_identity_test.cpp`，随 `sh scripts/test.sh` 运行；软件验证不代表实机接入验收。
 
 开发环境可在编译时覆盖字符串宏 `W4HOME_SERVER_URL` 为无尾斜杠的 HTTP/HTTPS 根地址；`include/local_config.h` 也可定义这些宏。切换服务端前需处理设备归属与凭据，新服务端不会自动接受原令牌。硬件配置或分区布局改变时应同步调整画像，并按服务端硬件变更流程更新登记；日常状态同步不重复发送静态画像。
 
